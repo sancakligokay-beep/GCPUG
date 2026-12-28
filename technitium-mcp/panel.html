@@ -4,38 +4,42 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GCPUG Control Panel</title>
 <style>
-:root{color-scheme:dark;--bg:#090e18;--card:#111a2a;--line:#25334a;--muted:#9aabc2;--text:#edf4ff;--accent:#69a7ff;--ok:#4bd69b}
+:root{color-scheme:dark;--bg:#090e18;--card:#111a2a;--line:#25334a;--muted:#9aabc2;--text:#edf4ff;--ok:#4bd69b;--bad:#ffbd69}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0%,#14294a 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 system-ui,Segoe UI,sans-serif}
-main{max-width:1050px;margin:0 auto;padding:34px 20px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:26px}
-.brand{display:flex;align-items:center;gap:12px}.mark{width:42px;height:42px;border:1px solid #426da7;border-radius:13px;display:grid;place-items:center;color:#8ec0ff;font-weight:800;background:#142642}
-h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 12px}.sub,.muted{color:var(--muted)}.sub{font-size:13px}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.card{background:linear-gradient(145deg,#141f32,#0f1726);border:1px solid var(--line);border-radius:16px;padding:19px;min-width:0}
-.wide{grid-column:1/-1}.status{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700}.dot{width:10px;height:10px;border-radius:50%;background:#718096}.dot.on{background:var(--ok);box-shadow:0 0 14px #4bd69b88}
-button{border:1px solid #39649d;background:#18365c;color:#eaf3ff;border-radius:10px;padding:10px 14px;font:inherit;cursor:pointer}button:hover{background:#214879}
-input{width:100%;background:#091321;border:1px solid var(--line);border-radius:10px;padding:11px;color:var(--text);font:inherit;margin:7px 0 12px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#091321;border:1px solid #1e2c40;border-radius:10px;padding:13px;max-height:360px;overflow:auto;color:#cfe0f7;font-size:12px}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row input{flex:1;min-width:180px}.hidden{display:none!important}
-#login{max-width:430px;margin:8vh auto}.foot{color:var(--muted);font-size:12px;margin-top:22px}
-@media(max-width:700px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.top{align-items:flex-start;flex-direction:column}}
+main{max-width:760px;margin:0 auto;padding:34px 20px}.card{background:linear-gradient(145deg,#141f32,#0f1726);border:1px solid var(--line);border-radius:16px;padding:22px}
+h1{font-size:23px;margin:0 0 5px}.muted{color:var(--muted)}.status{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:700;margin:22px 0}.dot{width:11px;height:11px;border-radius:50%;background:#718096}.dot.on{background:var(--ok);box-shadow:0 0 14px #4bd69b88}.dot.off{background:var(--bad)}
+button{border:1px solid #39649d;background:#18365c;color:#eaf3ff;border-radius:10px;padding:10px 14px;font:inherit;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#091321;border:1px solid #1e2c40;border-radius:10px;padding:13px;color:#cfe0f7}
+.foot{font-size:12px;margin-top:18px;color:var(--muted)}
 </style>
 </head>
 <body><main>
-<header class="top"><div class="brand"><div class="mark">G</div><div><h1>GCPUG Control Panel</h1><div class="sub">Technitium DNS • Güvenli görüntüleme</div></div></div><div class="row"><span class="sub">v0.1 • READ ONLY</span><button id="logout" class="hidden" onclick="location.href='/panel/logout'">Çıkış</button></div></header>
-<section id="login" class="card hidden"><h2>Yönetici girişi</h2><p class="muted">Panel parolanı gir. Parolanı kimseyle paylaşma.</p><form method="post" action="/panel/login"><input type="password" name="password" placeholder="Panel parolası" required autocomplete="current-password"><button type="submit">Giriş yap</button></form><p id="loginError" class="muted"></p></section>
-<section id="dashboard" class="grid hidden">
-<div class="card"><h2>Bağlantı</h2><div class="status"><span id="dot" class="dot"></span><span id="conn">Kontrol ediliyor…</span></div><p class="sub">Render ↔ Yerel Connector ↔ Technitium</p><button onclick="loadStatus()">Durumu yenile</button><pre id="statusOut">Bekleniyor…</pre></div>
-<div class="card"><h2>DNS bölgeleri</h2><p class="muted">Technitium hesabının görebildiği bölgeler.</p><button onclick="loadZones()">Bölgeleri getir</button><pre id="zonesOut">Henüz yüklenmedi.</pre></div>
-<div class="card wide"><h2>Bölge kayıtları</h2><p class="muted">Bir bölge adı girerek kayıtlarını görüntüle.</p><div class="row"><input id="zone" placeholder="ör. example.com"><button onclick="loadRecords()">Kayıtları getir</button></div><pre id="recordsOut">Henüz sorgu yapılmadı.</pre></div>
-</section><p class="foot">GCPUG • Bu ilk sürüm yalnızca görüntüleme yapar. DNS kayıtlarını değiştirme veya silme özelliği açık değildir.</p>
+<section class="card">
+<h1>GCPUG Control Panel</h1>
+<div class="muted">Technitium bağlantı durumu • Genel durum ekranı</div>
+<div class="status"><span id="dot" class="dot"></span><span id="state">Kontrol ediliyor…</span></div>
+<p id="detail" class="muted">Sunucu bağlantısı denetleniyor.</p>
+<button id="refresh">Durumu yenile</button>
+<pre id="result">Bekleniyor…</pre>
+<p class="foot">Bu herkese açık ekranda yalnızca bağlantı durumu gösterilir. DNS bölgeleri, kayıtlar ve yönetim işlemleri herkese açık değildir.</p>
+</section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-async function api(url){const r=await fetch(url,{credentials:"same-origin"});let d;try{d=await r.json()}catch{d={error:"Sunucu yanıtı okunamadı."}}if(r.status===401){showLogin();throw new Error("Oturum açılmamış.")}if(!r.ok)throw new Error(d.error||"İstek başarısız.");return d}
-function showLogin(){ $("dashboard").classList.add("hidden");$("login").classList.remove("hidden");$("logout").classList.add("hidden");}
-function showPanel(){ $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");}
-function out(id,data){$(id).textContent=JSON.stringify(data,null,2)}
-async function loadStatus(){try{const d=await api("/api/panel/status");$("dot").className="dot on";$("conn").textContent="Connector ONLINE";out("statusOut",d)}catch(e){$("dot").className="dot";$("conn").textContent="Bağlantı kontrol edilemedi";$("statusOut").textContent=e.message}}
-async function loadZones(){try{out("zonesOut",await api("/api/panel/zones"))}catch(e){$("zonesOut").textContent=e.message}}
-async function loadRecords(){const z=$("zone").value.trim();if(!z){$("recordsOut").textContent="Önce bölge adını gir.";return}try{out("recordsOut",await api("/api/panel/records?zone="+encodeURIComponent(z)))}catch(e){$("recordsOut").textContent=e.message}}
-(async()=>{try{await api("/api/panel/status");showPanel();await loadStatus();await loadZones()}catch(e){if(!e.message.includes("Oturum")){$("loginError").textContent=e.message;$("login").classList.remove("hidden")}}})();
+async function refresh(){
+  $("state").textContent="Kontrol ediliyor…";$("dot").className="dot";
+  try{
+    const r=await fetch("/healthz",{cache:"no-store"});
+    const d=await r.json();
+    if(!r.ok)throw new Error("Sunucu yanıt vermedi.");
+    const online=d.connector==="online";
+    $("dot").className="dot "+(online?"on":"off");
+    $("state").textContent=online?"Connector ONLINE":"Connector OFFLINE";
+    $("detail").textContent=online?"GCPUG sunucusu yerel bağlayıcıyı görüyor.":"Sunucu çalışıyor; yerel Technitium bağlayıcısı şu anda bağlı değil.";
+    $("result").textContent=JSON.stringify({server:d.status,connector:d.connector},null,2);
+  }catch(e){
+    $("dot").className="dot off";$("state").textContent="Bağlantı kontrol edilemedi";
+    $("detail").textContent=e.message;$("result").textContent=e.message;
+  }
+}
+$("refresh").addEventListener("click",refresh);refresh();setInterval(refresh,15000);
 </script></body></html>
