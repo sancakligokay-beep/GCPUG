@@ -1,6 +1,8 @@
 import express from "express";
 import http from "node:http";
 import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -9,12 +11,15 @@ import { z } from "zod";
 const PORT = Number(process.env.PORT || 3000);
 const MCP_API_KEY = process.env.MCP_API_KEY;
 const CONNECTOR_SECRET = process.env.CONNECTOR_SECRET;
+const PANEL_PASSWORD = process.env.PANEL_PASSWORD;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 if (!MCP_API_KEY || !CONNECTOR_SECRET) {
   throw new Error("MCP_API_KEY and CONNECTOR_SECRET must be configured.");
 }
 
 const app = express();
 app.use(express.json({ limit: "256kb" }));
+app.use(express.urlencoded({ extended: false, limit: "8kb" }));
 const httpServer = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 let connector = null;
@@ -29,6 +34,35 @@ function safeEqual(a, b) {
 function authorized(req) {
   const value = req.headers.authorization || "";
   return value.startsWith("Bearer ") && safeEqual(value.slice(7), MCP_API_KEY);
+}
+
+function cookieValue(req, name) {
+  const part = (req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith(name + "="));
+  return part ? decodeURIComponent(part.slice(name.length + 1)) : "";
+}
+
+function createPanelSession() {
+  const expires = Date.now() + 8 * 60 * 60 * 1000;
+  const signature = crypto.createHmac("sha256", PANEL_PASSWORD).update(String(expires)).digest("hex");
+  return expires + "." + signature;
+}
+
+function panelSessionValid(req) {
+  if (!PANEL_PASSWORD) return false;
+  const token = cookieValue(req, "gcpug_panel");
+  const [expiresText, signature] = token.split(".");
+  const expires = Number(expiresText);
+  if (!Number.isSafeInteger(expires) || expires <= Date.now() || !signature) return false;
+  const expected = crypto.createHmac("sha256", PANEL_PASSWORD).update(String(expires)).digest("hex");
+  return safeEqual(signature, expected);
+}
+
+function requirePanelAuth(req, res, next) {
+  if (!PANEL_PASSWORD) {
+    return res.status(503).json({ error: "Panel hazır değil. Render ortamına PANEL_PASSWORD eklenmeli." });
+  }
+  if (!panelSessionValid(req)) return res.status(401).json({ error: "Oturum açılmamış." });
+  next();
 }
 
 function relay(operation, args = {}) {
@@ -55,6 +89,7 @@ function relay(operation, args = {}) {
 wss.on("connection", (socket) => {
   if (connector && connector.readyState === WebSocket.OPEN) connector.close(4001, "Replaced by a new connector");
   connector = socket;
+  console.log("Local Technitium connector connected.");
   socket.on("message", (raw) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
@@ -67,6 +102,7 @@ wss.on("connection", (socket) => {
   });
   socket.on("close", () => {
     if (connector === socket) connector = null;
+    console.log("Local Technitium connector disconnected.");
     for (const [id, item] of pending) {
       clearTimeout(item.timer);
       item.reject(new Error("Local connector disconnected."));
@@ -87,6 +123,48 @@ httpServer.on("upgrade", (req, socket, head) => {
 
 app.get("/healthz", (_req, res) => {
   res.json({ status: "ok", connector: connector?.readyState === WebSocket.OPEN ? "online" : "offline" });
+});
+
+// GCPUG web panel. The panel password is separate from the MCP and connector secrets.
+app.get("/panel", (_req, res) => res.sendFile(path.join(__dirname, "panel.html")));
+
+app.post("/panel/login", (req, res) => {
+  if (!PANEL_PASSWORD) return res.status(503).send("Panel hazır değil: Render ortamına PANEL_PASSWORD ekleyin.");
+  if (!safeEqual(req.body.password, PANEL_PASSWORD)) return res.redirect("/panel?error=1");
+  res.setHeader("Set-Cookie", "gcpug_panel=" + encodeURIComponent(createPanelSession()) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800");
+  res.redirect("/panel");
+});
+
+app.get("/panel/logout", (_req, res) => {
+  res.setHeader("Set-Cookie", "gcpug_panel=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0");
+  res.redirect("/panel");
+});
+
+app.get("/api/panel/status", requirePanelAuth, async (_req, res) => {
+  try {
+    const result = await relay("status");
+    res.json({ connector: "online", technitium: result });
+  } catch (err) { res.status(502).json({ error: err.message }); }
+});
+
+app.get("/api/panel/zones", requirePanelAuth, async (req, res) => {
+  const pageNumber = Number(req.query.pageNumber || 1);
+  const zonesPerPage = Number(req.query.zonesPerPage || 50);
+  if (!Number.isInteger(pageNumber) || pageNumber < 1 || !Number.isInteger(zonesPerPage) || zonesPerPage < 1 || zonesPerPage > 100) {
+    return res.status(400).json({ error: "Geçersiz sayfalama değerleri." });
+  }
+  try { res.json(await relay("list_zones", { pageNumber, zonesPerPage })); }
+  catch (err) { res.status(502).json({ error: err.message }); }
+});
+
+app.get("/api/panel/records", requirePanelAuth, async (req, res) => {
+  const zone = String(req.query.zone || "").trim();
+  const domain = String(req.query.domain || "").trim();
+  if (!zone || zone.length > 253 || domain.length > 253) {
+    return res.status(400).json({ error: "Geçerli bir DNS bölgesi girin." });
+  }
+  try { res.json(await relay("get_zone_records", { zone, domain: domain || zone })); }
+  catch (err) { res.status(502).json({ error: err.message }); }
 });
 
 function makeMcpServer() {
