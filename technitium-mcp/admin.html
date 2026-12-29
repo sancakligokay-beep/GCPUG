@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GCPUG Yönetim Paneli</title>
+<style>
+:root{color-scheme:dark;--bg:#080d17;--card:#111b2b;--line:#263750;--muted:#9bacc3;--text:#edf4ff;--ok:#4bd69b;--warn:#ffc36e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#18345a 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1050px;margin:auto;padding:28px 18px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+h1{font-size:25px;margin:0}h2{font-size:17px;margin:0 0 14px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.card{background:linear-gradient(145deg,#142036,#0f1725);border:1px solid var(--line);border-radius:15px;padding:18px;margin-bottom:14px}
+.status{font-size:20px;font-weight:700}.pill{display:inline-block;padding:3px 9px;border-radius:99px;background:#163b30;color:var(--ok);font-size:12px}.off{background:#49331a;color:var(--warn)}
+button,input{font:inherit;border-radius:9px;padding:10px 12px}button{cursor:pointer;border:1px solid #39649d;background:#18365c;color:#edf4ff}button.secondary{background:#172235;border-color:var(--line)}input{width:100%;background:#091321;color:var(--text);border:1px solid var(--line);margin:5px 0 12px}
+label{display:block;color:var(--muted);font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#091321;border:1px solid #1e2c40;border-radius:9px;padding:12px;max-height:340px;overflow:auto}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{color:var(--muted);font-weight:600}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.hidden{display:none!important}.notice{padding:10px;border:1px solid var(--line);border-radius:9px;color:var(--muted)}
+a{color:#9cc8ff}.small{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body><main>
+<section id="login" class="card" style="max-width:420px;margin:8vh auto">
+<h1>GCPUG Yönetim</h1><p class="muted">Yönetim oturumu aç</p>
+<form method="post" action="/panel/login">
+<input type="hidden" name="next" value="/admin">
+<label for="password">Panel parolası</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">Giriş yap</button>
+</form><p class="small">Parola Render Environment içindeki PANEL_PASSWORD değeridir.</p>
+</section>
+<section id="app" class="hidden">
+<div class="top"><div><h1>GCPUG Yönetim Paneli</h1><div class="muted">Technitium DNS • Yönetici görünümü</div></div><div class="row"><a href="/panel">Durum paneli</a><button class="secondary" onclick="location.href='/panel/logout'">Çıkış</button></div></div>
+<div class="grid">
+<div class="card"><div class="muted">GCPUG sunucusu</div><div id="serverState" class="status">Kontrol ediliyor…</div></div>
+<div class="card"><div class="muted">Technitium connector</div><div id="connectorState" class="status">Kontrol ediliyor…</div></div>
+<div class="card"><div class="muted">Technitium durumu</div><div id="techState" class="status">Bekleniyor…</div></div>
+</div>
+<section class="card"><div class="row" style="justify-content:space-between"><h2>DNS bölgeleri</h2><button onclick="loadZones()">Bölgeleri yenile</button></div><div id="zones" class="notice">Yükleniyor…</div></section>
+<section class="card"><h2>Bölge kayıtlarını görüntüle</h2><label for="zone">DNS bölgesi</label><input id="zone" placeholder="example.com"><label for="domain">Alan adı (isteğe bağlı)</label><input id="domain" placeholder="example.com"><div class="row"><button onclick="loadRecords()">Kayıtları getir</button></div><pre id="records">Bir DNS bölgesi seç.</pre></section>
+<p class="small">Bu ilk yönetim sürümü güvenli, salt okunur işlemler sunar: durum, bölge listesi ve kayıt görüntüleme. DNS kayıtlarını değiştiren/silen işlemler henüz etkin değildir.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url){const r=await fetch(url,{cache:"no-store"});if(r.status===401){$("login").classList.remove("hidden");$("app").classList.add("hidden");throw new Error("Oturum açılmalı.");}const d=await r.json();if(!r.ok)throw new Error(d.error||"İstek başarısız.");return d;}
+async function loadStatus(){try{const d=await api("/api/panel/status");$("serverState").innerHTML='<span class="pill">ONLINE</span>';$("connectorState").innerHTML='<span class="pill">ONLINE</span>';$("techState").textContent="Yanıt alındı";}catch(e){$("serverState").innerHTML='<span class="pill">ONLINE</span>';$("connectorState").innerHTML='<span class="pill off">OFFLINE / HATA</span>';$("techState").textContent=e.message;}}
+async function loadZones(){ $("zones").textContent="Yükleniyor…";try{const d=await api("/api/panel/zones");const list=Array.isArray(d.zones)?d.zones:(Array.isArray(d.records)?d.records:null);if(list){if(!list.length){$("zones").textContent="DNS bölgesi bulunamadı.";return;}const t=document.createElement("table");t.innerHTML="<thead><tr><th>Bölge</th><th>Tür</th></tr></thead>";const b=document.createElement("tbody");for(const z of list){const tr=document.createElement("tr");const name=z.name||z.zone||z.domain||JSON.stringify(z);const type=z.type||z.zoneType||"—";const a=document.createElement("td");a.textContent=name;const c=document.createElement("td");c.textContent=type;tr.append(a,c);b.append(tr);}t.append(b);$("zones").replaceChildren(t);}else{$("zones").textContent=JSON.stringify(d,null,2);}}catch(e){$("zones").textContent=e.message;}}
+async function loadRecords(){const zone=$("zone").value.trim();const domain=$("domain").value.trim();if(!zone){$("records").textContent="Önce DNS bölgesini yaz.";return;}try{$("records").textContent=JSON.stringify(await api("/api/panel/records?zone="+encodeURIComponent(zone)+"&domain="+encodeURIComponent(domain)),null,2);}catch(e){$("records").textContent=e.message;}}
+(async()=>{try{await api("/api/panel/status");$("login").classList.add("hidden");$("app").classList.remove("hidden");loadStatus();loadZones();}catch(e){if(e.message!=="Oturum açılmalı.")$("login").classList.remove("hidden");}})();
+</script></body></html>
