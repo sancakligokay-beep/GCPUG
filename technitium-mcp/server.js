@@ -125,14 +125,15 @@ app.get("/healthz", (_req, res) => {
   res.json({ status: "ok", connector: connector?.readyState === WebSocket.OPEN ? "online" : "offline" });
 });
 
-// GCPUG web panel. The panel password is separate from the MCP and connector secrets.
+// Public status panel remains separate from the authenticated admin panel.
 app.get("/panel", (_req, res) => res.sendFile(path.join(__dirname, "panel.html")));
+app.get("/admin", (_req, res) => res.sendFile(path.join(__dirname, "admin.html")));
 
 app.post("/panel/login", (req, res) => {
   if (!PANEL_PASSWORD) return res.status(503).send("Panel hazır değil: Render ortamına PANEL_PASSWORD ekleyin.");
   if (!safeEqual(req.body.password, PANEL_PASSWORD)) return res.redirect("/panel?error=1");
   res.setHeader("Set-Cookie", "gcpug_panel=" + encodeURIComponent(createPanelSession()) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800");
-  res.redirect("/panel");
+  res.redirect(req.body.next === "/admin" ? "/admin" : "/panel");
 });
 
 app.get("/panel/logout", (_req, res) => {
