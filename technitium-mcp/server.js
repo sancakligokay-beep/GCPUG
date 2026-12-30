@@ -181,6 +181,28 @@ app.get("/api/cloud/internet", requirePanelAuth, async (_req, res) => {
   }
 });
 
+// GCPUG Cloud Runtime diagnostics: live process and memory metrics (no host-level claims).
+app.get("/api/cloud/runtime", requirePanelAuth, (_req, res) => {
+  const memory = process.memoryUsage();
+  const connectorOnline = connector?.readyState === WebSocket.OPEN;
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    status: "online",
+    nodeVersion: process.version,
+    platform: process.platform,
+    architecture: process.arch,
+    uptimeSeconds: Math.floor(process.uptime()),
+    memory: {
+      rssBytes: memory.rss,
+      heapUsedBytes: memory.heapUsed,
+      heapTotalBytes: memory.heapTotal,
+      externalBytes: memory.external
+    },
+    connector: connectorOnline ? "online" : "offline",
+    checkedAt: new Date().toISOString()
+  });
+});
+
 // Public status panel remains separate from the authenticated admin panel.
 app.get("/panel", (_req, res) => res.sendFile(path.join(__dirname, "panel.html")));
 app.get("/admin", (_req, res) => res.sendFile(path.join(__dirname, "admin.html")));
