@@ -2,6 +2,7 @@ import WebSocket from "ws";
 
 const BRIDGE_URL = process.env.GCPUG_BRIDGE_URL;
 const CONNECTOR_SECRET = process.env.GCPUG_CONNECTOR_SECRET;
+const GCPUG_SERVER_ID = process.env.GCPUG_SERVER_ID || "default";
 const TECHNITIUM_URL = (process.env.TECHNITIUM_URL || "http://127.0.0.1:5380").replace(/\/$/, "");
 const TECHNITIUM_USER = process.env.TECHNITIUM_USER;
 const TECHNITIUM_PASS = process.env.TECHNITIUM_PASS;
@@ -72,7 +73,7 @@ async function execute(operation, args) {
 
 function connect() {
   const socket = new WebSocket(BRIDGE_URL, {
-    headers: { "x-connector-secret": CONNECTOR_SECRET },
+    headers: { "x-connector-secret": CONNECTOR_SECRET, "x-connector-server-id": GCPUG_SERVER_ID },
     handshakeTimeout: 10000
   });
 
