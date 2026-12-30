@@ -112,8 +112,9 @@ wss.on("connection", (socket, req) => {
     if (connector === socket) connector = null;
     console.log("Technitium connector disconnected: " + serverId);
     for (const [id, item] of pending) {
+      if (item.serverId !== serverId) continue;
       clearTimeout(item.timer);
-      item.reject(new Error("Local connector disconnected."));
+      item.reject(new Error("Technitium connector disconnected: " + serverId));
       pending.delete(id);
     }
   });
@@ -132,12 +133,12 @@ httpServer.on("upgrade", (req, socket, head) => {
 });
 
 app.get("/healthz", (_req, res) => {
-  res.json({ status: "ok", connector: connector?.readyState === WebSocket.OPEN ? "online" : "offline" });
+  res.json({ status: "ok", connector: connector?.readyState === WebSocket.OPEN ? "online" : "offline", technitiumServers: technitiumServers.size, onlineTechnitiumServers: [...technitiumServers.values()].filter(x => x.socket?.readyState === WebSocket.OPEN).length });
 });
 
 // GCPUG Cloud Core: central, authenticated service registry and live state.
 app.get("/api/cloud/core", requirePanelAuth, (_req, res) => {
-  const connectorOnline = connector?.readyState === WebSocket.OPEN;
+  const connectorOnline = [...technitiumServers.values()].some(x => x.socket?.readyState === WebSocket.OPEN);
   res.setHeader("Cache-Control", "no-store");
   res.json({
     name: "GCPUG Cloud Core",
