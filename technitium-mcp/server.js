@@ -131,9 +131,15 @@ app.get("/admin", (_req, res) => res.sendFile(path.join(__dirname, "admin.html")
 
 app.post("/panel/login", (req, res) => {
   if (!PANEL_PASSWORD) return res.status(503).send("Panel hazır değil: Render ortamına PANEL_PASSWORD ekleyin.");
-  if (!safeEqual(req.body.password, PANEL_PASSWORD)) return res.redirect("/panel?error=1");
+  const next = req.body.next === "/admin" ? "/admin" : "/panel";
+  if (!safeEqual(req.body.password, PANEL_PASSWORD)) return res.redirect(303, next + "?error=1");
   res.setHeader("Set-Cookie", "gcpug_panel=" + encodeURIComponent(createPanelSession()) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800");
-  res.redirect(req.body.next === "/admin" ? "/admin" : "/panel");
+  res.redirect(303, next);
+});
+
+app.get("/api/panel/session", requirePanelAuth, (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ authenticated: true });
 });
 
 app.get("/panel/logout", (_req, res) => {
