@@ -24,6 +24,7 @@ const httpServer = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 let connector = null;
 const pending = new Map();
+const technitiumServers = new Map([["default", { id: "default", name: "Ana Technitium", socket: null, createdAt: new Date().toISOString() }]]);
 
 function safeEqual(a, b) {
   const aa = Buffer.from(String(a || ""));
@@ -65,9 +66,11 @@ function requirePanelAuth(req, res, next) {
   next();
 }
 
-function relay(operation, args = {}) {
-  if (!connector || connector.readyState !== WebSocket.OPEN) {
-    throw new Error("Technitium connector is offline. Start the local connector first.");
+function relay(operation, args = {}, serverId = "default") {
+  const entry = technitiumServers.get(serverId);
+  const target = entry?.socket;
+  if (!entry || !target || target.readyState !== WebSocket.OPEN) {
+    throw new Error("Seçilen Technitium sunucusunun connector bağlantısı çevrimdışı.");
   }
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
@@ -75,8 +78,8 @@ function relay(operation, args = {}) {
       pending.delete(id);
       reject(new Error("Local connector timed out."));
     }, 20000);
-    pending.set(id, { resolve, reject, timer });
-    connector.send(JSON.stringify({ id, operation, args }), (err) => {
+    pending.set(id, { resolve, reject, timer, serverId });
+    target.send(JSON.stringify({ id, operation, args }), (err) => {
       if (err) {
         clearTimeout(timer);
         pending.delete(id);
@@ -86,10 +89,14 @@ function relay(operation, args = {}) {
   });
 }
 
-wss.on("connection", (socket) => {
-  if (connector && connector.readyState === WebSocket.OPEN) connector.close(4001, "Replaced by a new connector");
-  connector = socket;
-  console.log("Local Technitium connector connected.");
+wss.on("connection", (socket, req) => {
+  const serverId = String(req.headers["x-connector-server-id"] || "default");
+  const entry = technitiumServers.get(serverId);
+  if (!entry) { socket.close(4003, "Unknown Technitium server"); return; }
+  if (entry.socket && entry.socket.readyState === WebSocket.OPEN) entry.socket.close(4001, "Replaced by a new connector");
+  entry.socket = socket;
+  if (serverId === "default") connector = socket;
+  console.log("Technitium connector connected: " + serverId);
   socket.on("message", (raw) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
@@ -101,8 +108,9 @@ wss.on("connection", (socket) => {
     else item.reject(new Error(msg.error || "Technitium request failed."));
   });
   socket.on("close", () => {
+    if (entry.socket === socket) entry.socket = null;
     if (connector === socket) connector = null;
-    console.log("Local Technitium connector disconnected.");
+    console.log("Technitium connector disconnected: " + serverId);
     for (const [id, item] of pending) {
       clearTimeout(item.timer);
       item.reject(new Error("Local connector disconnected."));
@@ -113,7 +121,9 @@ wss.on("connection", (socket) => {
 });
 
 httpServer.on("upgrade", (req, socket, head) => {
-  if (req.url !== "/connector" || !safeEqual(req.headers["x-connector-secret"], CONNECTOR_SECRET)) {
+  const requestUrl = new URL(req.url, "http://localhost");
+  const serverId = String(req.headers["x-connector-server-id"] || "default");
+  if (requestUrl.pathname !== "/connector" || !safeEqual(req.headers["x-connector-secret"], CONNECTOR_SECRET) || !technitiumServers.has(serverId)) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     socket.destroy();
     return;
@@ -215,6 +225,28 @@ app.post("/panel/login", (req, res) => {
   res.redirect(303, next);
 });
 
+app.get("/api/panel/technitium-servers", requirePanelAuth, (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ servers: [...technitiumServers.values()].map(({id,name,createdAt,socket}) => ({ id, name, createdAt, status: socket?.readyState === WebSocket.OPEN ? "online" : "offline" })) });
+});
+app.post("/api/panel/technitium-servers", requirePanelAuth, (req, res) => {
+  const name = String(req.body.name || "").trim();
+  if (!name || name.length > 60) return res.status(400).json({ error: "Sunucu adı 1-60 karakter olmalı." });
+  const id = crypto.randomUUID();
+  technitiumServers.set(id, { id, name, socket: null, createdAt: new Date().toISOString() });
+  res.status(201).json({ server: { id, name, status: "offline" } });
+});
+app.delete("/api/panel/technitium-servers/:id", requirePanelAuth, (req, res) => {
+  const id = String(req.params.id || "");
+  if (id === "default") return res.status(400).json({ error: "Ana Technitium sunucusu silinemez." });
+  const entry = technitiumServers.get(id);
+  if (!entry) return res.status(404).json({ error: "Sunucu bulunamadı." });
+  if (entry.socket?.readyState === WebSocket.OPEN) entry.socket.close(4004, "Server removed from GCPUG");
+  for (const [requestId, item] of pending) if (item.serverId === id) { clearTimeout(item.timer); pending.delete(requestId); item.reject(new Error("Technitium sunucusu silindi.")); }
+  technitiumServers.delete(id);
+  res.json({ deleted: true, id });
+});
+
 app.get("/api/panel/session", requirePanelAuth, (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.json({ authenticated: true });
@@ -227,7 +259,7 @@ app.get("/panel/logout", (_req, res) => {
 
 app.get("/api/panel/status", requirePanelAuth, async (_req, res) => {
   try {
-    const result = await relay("status");
+    const result = await relay("status", {}, String(_req.query.serverId || "default"));
     res.json({ connector: "online", technitium: result });
   } catch (err) { res.status(502).json({ error: err.message }); }
 });
@@ -238,7 +270,7 @@ app.get("/api/panel/zones", requirePanelAuth, async (req, res) => {
   if (!Number.isInteger(pageNumber) || pageNumber < 1 || !Number.isInteger(zonesPerPage) || zonesPerPage < 1 || zonesPerPage > 100) {
     return res.status(400).json({ error: "Geçersiz sayfalama değerleri." });
   }
-  try { res.json(await relay("list_zones", { pageNumber, zonesPerPage })); }
+  try { res.json(await relay("list_zones", { pageNumber, zonesPerPage }, String(req.query.serverId || "default"))); }
   catch (err) { res.status(502).json({ error: err.message }); }
 });
 
@@ -248,7 +280,7 @@ app.get("/api/panel/records", requirePanelAuth, async (req, res) => {
   if (!zone || zone.length > 253 || domain.length > 253) {
     return res.status(400).json({ error: "Geçerli bir DNS bölgesi girin." });
   }
-  try { res.json(await relay("get_zone_records", { zone, domain: domain || zone })); }
+  try { res.json(await relay("get_zone_records", { zone, domain: domain || zone }, String(req.query.serverId || "default"))); }
   catch (err) { res.status(502).json({ error: err.message }); }
 });
 
