@@ -125,6 +125,28 @@ app.get("/healthz", (_req, res) => {
   res.json({ status: "ok", connector: connector?.readyState === WebSocket.OPEN ? "online" : "offline" });
 });
 
+// GCPUG Cloud Core: central, authenticated service registry and live state.
+app.get("/api/cloud/core", requirePanelAuth, (_req, res) => {
+  const connectorOnline = connector?.readyState === WebSocket.OPEN;
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    name: "GCPUG Cloud Core",
+    version: "1.0.0",
+    status: "online",
+    platform: "Render",
+    region: "Frankfurt",
+    uptimeSeconds: Math.floor(process.uptime()),
+    checkedAt: new Date().toISOString(),
+    modules: [
+      { id: "control-plane", name: "Cloud Control Plane", status: "online", detail: "Central API and service registry are running." },
+      { id: "cloud-bridge", name: "Cloud Bridge", status: "online", detail: "Secure connector gateway is available." },
+      { id: "technitium", name: "Technitium DNS", status: connectorOnline ? "online" : "offline", detail: connectorOnline ? "Local connector is connected." : "Waiting for the local connector." },
+      { id: "compute", name: "Virtual Compute", status: "planned", detail: "No virtual machines have been provisioned." },
+      { id: "storage", name: "Cloud Storage", status: "planned", detail: "No storage service has been provisioned." }
+    ]
+  });
+});
+
 // Public status panel remains separate from the authenticated admin panel.
 app.get("/panel", (_req, res) => res.sendFile(path.join(__dirname, "panel.html")));
 app.get("/admin", (_req, res) => res.sendFile(path.join(__dirname, "admin.html")));
