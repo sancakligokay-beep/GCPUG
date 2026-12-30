@@ -142,9 +142,43 @@ app.get("/api/cloud/core", requirePanelAuth, (_req, res) => {
       { id: "cloud-bridge", name: "Cloud Bridge", status: "online", detail: "Secure connector gateway is available." },
       { id: "technitium", name: "Technitium DNS", status: connectorOnline ? "online" : "offline", detail: connectorOnline ? "Local connector is connected." : "Waiting for the local connector." },
       { id: "compute", name: "Virtual Compute", status: "planned", detail: "No virtual machines have been provisioned." },
-      { id: "storage", name: "Cloud Storage", status: "planned", detail: "No storage service has been provisioned." }
+      { id: "storage", name: "Cloud Storage", status: "planned", detail: "Persistent storage backend is not configured; the current free web service has ephemeral local storage." }
     ]
   });
+});
+
+// GCPUG Internet monitor: outbound connectivity check from the Render cloud service.
+app.get("/api/cloud/internet", requirePanelAuth, async (_req, res) => {
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const response = await fetch("https://www.cloudflare.com/cdn-cgi/trace", {
+      method: "GET",
+      signal: controller.signal,
+      headers: { "User-Agent": "GCPUG-Cloud-Monitor/1.0" }
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      status: response.ok ? "online" : "degraded",
+      reachable: response.ok,
+      httpStatus: response.status,
+      latencyMs: Date.now() - started,
+      checkedAt: new Date().toISOString(),
+      source: "Cloudflare connectivity endpoint"
+    });
+  } catch (err) {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      status: "offline",
+      reachable: false,
+      latencyMs: Date.now() - started,
+      checkedAt: new Date().toISOString(),
+      error: err.name === "AbortError" ? "Bağlantı zaman aşımına uğradı." : "İnternet uç noktasına erişilemedi."
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 // Public status panel remains separate from the authenticated admin panel.
